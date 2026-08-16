@@ -1,0 +1,6 @@
+{
+  "name": "Hospital Campus Navigator",
+  "description": "Interactive 3D hospital campus wayfinding and navigation system for walking between buildings, wards, emergency, OPD, clinics, diagnostics, and pharmacies.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
