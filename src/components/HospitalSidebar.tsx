@@ -27,9 +27,11 @@ import {
   Coffee,
   Car,
   Building,
+  AlertTriangle,
+  Phone,
 } from 'lucide-react';
-import { HospitalBuilding, HospitalCampusRoute, BuildingCategory } from '../types';
-import { HOSPITAL_BUILDINGS } from '../data/hospitalCampusData';
+import { HospitalBuilding, HospitalCampusRoute, BuildingCategory, RouteUnavailableResult } from '../types';
+import { HOSPITAL_BUILDINGS, HOSPITAL_HELP_DESKS } from '../data/hospitalCampusData';
 
 interface HospitalSidebarProps {
   isOpen: boolean;
@@ -43,6 +45,7 @@ interface HospitalSidebarProps {
   onSelectDestination: (building: HospitalBuilding) => void;
   onSwapPoints: () => void;
   campusRoute: HospitalCampusRoute | null;
+  routeUnavailable: RouteUnavailableResult | null;
   isAccessibleOnly: boolean;
   onToggleAccessibleOnly: (val: boolean) => void;
   onOpenPrintPass: () => void;
@@ -78,6 +81,7 @@ export const HospitalSidebar: React.FC<HospitalSidebarProps> = ({
   onSelectDestination,
   onSwapPoints,
   campusRoute,
+  routeUnavailable,
   isAccessibleOnly,
   onToggleAccessibleOnly,
   onOpenPrintPass,
@@ -259,8 +263,9 @@ export const HospitalSidebar: React.FC<HospitalSidebarProps> = ({
 
                 <button
                   onClick={onOpenPrintPass}
-                  className="flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-slate-900 bg-white/80 backdrop-blur-sm border border-slate-200 px-2 sm:px-2.5 py-1.5 sm:py-1 rounded-lg hover:bg-white active:bg-slate-100 transition-colors shadow-2xs touch-manipulation"
-                  title="Print visitor pass slip"
+                  disabled={!!routeUnavailable}
+                  className="flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-slate-900 bg-white/80 backdrop-blur-sm border border-slate-200 px-2 sm:px-2.5 py-1.5 sm:py-1 rounded-lg hover:bg-white active:bg-slate-100 transition-colors shadow-2xs touch-manipulation disabled:opacity-40 disabled:cursor-not-allowed"
+                  title={routeUnavailable ? 'A pass slip requires a valid route' : 'Print visitor pass slip'}
                 >
                   <Printer className="w-3.5 h-3.5 text-slate-500" />
                   <span>Pass</span>
@@ -289,6 +294,44 @@ export const HospitalSidebar: React.FC<HospitalSidebarProps> = ({
                   Covered Path
                 </span>
               )}
+            </div>
+          )}
+
+          {/* Route Unavailable Notice + Help Desk Fallback */}
+          {routeUnavailable && (
+            <div className="p-3 bg-amber-50 border-b border-amber-200/80 shrink-0 space-y-2 animate-in fade-in duration-150">
+              <div className="flex items-start gap-2.5">
+                <div className="w-7 h-7 rounded-full bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-2xs">
+                  <AlertTriangle className="w-4 h-4" />
+                </div>
+                <div>
+                  <p className="text-xs font-bold text-amber-900 uppercase tracking-wide">
+                    {routeUnavailable.reason === 'no-accessible-path' ? 'No Step-Free Route' : 'Route Unavailable'}
+                  </p>
+                  <p className="text-[11px] text-amber-800 mt-1 leading-snug">
+                    {routeUnavailable.reason === 'no-accessible-path'
+                      ? `No step-free path connects ${routeUnavailable.originBuilding.shortName} to ${routeUnavailable.destinationBuilding.shortName}.`
+                      : `No safe walking path connects ${routeUnavailable.originBuilding.shortName} to ${routeUnavailable.destinationBuilding.shortName} on the walkway network.`}
+                    {' '}Do not attempt to cross restricted or inaccessible areas.
+                  </p>
+                </div>
+              </div>
+
+              {/* Help Desk Fallback */}
+              <div className="p-2.5 bg-white rounded-lg border border-amber-200 text-[11px] text-slate-700">
+                <p className="font-bold text-slate-800 flex items-center gap-1.5 mb-1">
+                  <Info className="w-3.5 h-3.5 text-blue-600" />
+                  Ask staff at {HOSPITAL_HELP_DESKS.mainReception.name}
+                </p>
+                <p className="text-slate-600">{HOSPITAL_HELP_DESKS.mainReception.location}</p>
+                <p className="flex items-center gap-1 mt-0.5 font-medium text-slate-700">
+                  <Phone className="w-3 h-3 text-slate-400" />
+                  {HOSPITAL_HELP_DESKS.mainReception.phone} • {HOSPITAL_HELP_DESKS.mainReception.extension}
+                </p>
+                <p className="text-slate-500 mt-1">
+                  Staff will provide guidance or escort you to {routeUnavailable.destinationBuilding.shortName}.
+                </p>
+              </div>
             </div>
           )}
 
@@ -353,6 +396,15 @@ export const HospitalSidebar: React.FC<HospitalSidebarProps> = ({
                     ))}
                   </div>
                 )}
+              </div>
+            ) : routeUnavailable ? (
+              <div className="text-center py-8 text-slate-400">
+                <AlertTriangle className="w-6 h-6 mx-auto mb-1.5 text-amber-300 stroke-[1.5]" />
+                <p className="text-xs font-medium text-slate-500">
+                  {routeUnavailable.reason === 'no-accessible-path'
+                    ? 'No step-free route found. Ask staff at Main Reception (Ext. 101) for wheelchair assistance or an escort.'
+                    : 'No safe route found. Ask staff at Main Reception (Ext. 101) for guidance.'}
+                </p>
               </div>
             ) : (
               <div className="text-center py-8 text-slate-400">

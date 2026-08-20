@@ -80,6 +80,17 @@ const getCategoryIcon = (category: BuildingCategory) => {
   }
 };
 
+/** Dispose GPU resources before replacing a procedural scene group. */
+const disposeObjectGroup = (group: THREE.Group) => {
+  group.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    object.geometry.dispose();
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    materials.forEach((material) => material.dispose());
+  });
+  group.clear();
+};
+
 export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
   buildings,
   selectedBuilding,
@@ -126,6 +137,19 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
     ambulanceFlashingLight?: THREE.PointLight;
     ambulanceFlashingLight2?: THREE.PointLight;
   }>({});
+  const routeCurveRef = useRef<THREE.CatmullRomCurve3 | null>(null);
+  const raycasterRef = useRef(new THREE.Raycaster());
+  const pointerRef = useRef(new THREE.Vector2());
+
+  // The render loop is created once. Keep its inputs in refs so it never needs
+  // to be recreated when controls, filters, or routes change.
+  const runtimeStateRef = useRef({
+    buildings,
+    campusRoute,
+    cameraView,
+    showBuildingLabels,
+  });
+  runtimeStateRef.current = { buildings, campusRoute, cameraView, showBuildingLabels };
 
   // Camera animation target
   const cameraTargetRef = useRef<{
@@ -182,9 +206,11 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
       powerPreference: 'high-performance',
     });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // A 2x render target is needlessly expensive on high-density mobile screens.
+    // 1.5x retains crisp building edges while substantially reducing fill rate.
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
     rendererRef.current = renderer;
@@ -231,11 +257,12 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
 
     // J. Start Animation Loop
     let animationFrameId: number;
-    let clock = new THREE.Clock();
+    const startTimestamp = performance.now();
+    let lastLabelUpdate = 0;
 
     const animate = () => {
       animationFrameId = requestAnimationFrame(animate);
-      const elapsedTime = clock.getElapsedTime();
+      const elapsedTime = (performance.now() - startTimestamp) / 1000;
 
       // Camera Smooth Interpolation
       if (cameraTargetRef.current.isAnimating) {
@@ -252,18 +279,15 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
       }
 
       // Drone auto-rotate
-      if (cameraView === 'drone' && !mouseStateRef.current.isDragging) {
+      if (runtimeStateRef.current.cameraView === 'drone' && !mouseStateRef.current.isDragging) {
         mouseStateRef.current.spherical.theta += 0.002;
         updateCameraFromSpherical();
       }
 
       // Route animated pedestrian avatar movement
-      if (animatedObjectsRef.current.pedestrianAvatar && campusRoute) {
-        const routePoints = campusRoute.coordinates.map((coord) =>
-          latLngToVector3(coord[0], coord[1], 1.2)
-        );
-        if (routePoints.length >= 2) {
-          const curve = new THREE.CatmullRomCurve3(routePoints);
+      if (animatedObjectsRef.current.pedestrianAvatar && routeCurveRef.current) {
+        const curve = routeCurveRef.current;
+        if (curve.points.length >= 2) {
           const t = (elapsedTime * 0.15) % 1;
           const pos = curve.getPointAt(t);
           animatedObjectsRef.current.pedestrianAvatar.position.copy(pos);
@@ -294,10 +318,17 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
       renderer.render(scene, camera);
 
       // Project floating screen tags
-      if (containerRef.current && showBuildingLabels) {
+      // Labels are DOM, so projecting and reconciling them at 60fps steals time
+      // from WebGL. 12fps remains responsive while reducing React work by ~80%.
+      if (
+        containerRef.current &&
+        runtimeStateRef.current.showBuildingLabels &&
+        elapsedTime - lastLabelUpdate >= 1 / 12
+      ) {
+        lastLabelUpdate = elapsedTime;
         const w = containerRef.current.clientWidth;
         const h = containerRef.current.clientHeight;
-        const updatedLabels = buildings.map((b) => {
+        const updatedLabels = runtimeStateRef.current.buildings.map((b) => {
           const basePos = latLngToVector3(b.lat, b.lng, 18);
           const screen = worldToScreenPosition(basePos, camera, w, h);
           return {
@@ -321,6 +352,7 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
       camera.aspect = newWidth / newHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(newWidth, newHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     };
 
     window.addEventListener('resize', handleResize);
@@ -742,11 +774,10 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
   useEffect(() => {
     if (!buildingMeshGroupRef.current) return;
     const group = buildingMeshGroupRef.current;
-    group.clear();
+    disposeObjectGroup(group);
 
     buildings.forEach((building) => {
       const isSelected = selectedBuilding?.id === building.id;
-      const isHovered = hoveredBuilding?.id === building.id;
 
       const centerPos = latLngToVector3(building.lat, building.lng, 0);
 
@@ -775,9 +806,7 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
         ? 0x0369a1 
         : isSelected 
           ? 0xffffff 
-          : isHovered 
-            ? 0xfef08a 
-            : 0xfde047; // Bright warm yellow matching the layout image!
+          : 0xfde047; // Bright warm yellow matching the layout image!
 
       const hexColor = parseInt(building.color.replace('#', '0x'), 16) || 0x2563eb;
       const buildingRoot = new THREE.Group();
@@ -988,14 +1017,14 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
       }
 
       // Selection Ring Marker
-      if (isSelected || isHovered) {
+      if (isSelected) {
         const ringGeo = new THREE.RingGeometry(
           Math.max(width, depth) * 0.72,
           Math.max(width, depth) * 0.72 + 1.6,
           36
         );
         const ringMat = new THREE.MeshBasicMaterial({
-          color: isSelected ? 0x2563eb : 0x38bdf8,
+          color: 0x2563eb,
           side: THREE.DoubleSide,
         });
         const ring = new THREE.Mesh(ringGeo, ringMat);
@@ -1006,13 +1035,17 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
 
       group.add(buildingRoot);
     });
-  }, [buildings, selectedBuilding, hoveredBuilding, lightingMode, floorExplodeLevel]);
+  }, [buildings, selectedBuilding, lightingMode, floorExplodeLevel]);
 
   // 8. Build 3D Route Path Ribbon
   useEffect(() => {
     if (!routeGroupRef.current) return;
     const group = routeGroupRef.current;
-    group.clear();
+    disposeObjectGroup(group);
+    animatedObjectsRef.current.beaconA = undefined;
+    animatedObjectsRef.current.beaconB = undefined;
+    animatedObjectsRef.current.pedestrianAvatar = undefined;
+    routeCurveRef.current = null;
 
     if (!campusRoute || campusRoute.coordinates.length < 2) return;
 
@@ -1021,8 +1054,9 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
     );
 
     const curve = new THREE.CatmullRomCurve3(routePoints, false, 'centripetal', 0.2);
+    routeCurveRef.current = curve;
 
-    const tubeGeo = new THREE.TubeGeometry(curve, 64, 0.8, 12, false);
+    const tubeGeo = new THREE.TubeGeometry(curve, 32, 0.8, 8, false);
     const tubeMat = new THREE.MeshStandardMaterial({
       color: 0x2563eb,
       emissive: 0x3b82f6,
@@ -1034,7 +1068,7 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
 
     // Start Beacon (Point A)
     const startPos = routePoints[0];
-    const beaconAGeo = new THREE.CylinderGeometry(1.2, 1.2, 12, 16);
+    const beaconAGeo = new THREE.CylinderGeometry(1.2, 1.2, 12, 10);
     const beaconAMat = new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.75 });
     const beaconA = new THREE.Mesh(beaconAGeo, beaconAMat);
     beaconA.position.set(startPos.x, 6, startPos.z);
@@ -1043,7 +1077,7 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
 
     // End Beacon (Point B)
     const endPos = routePoints[routePoints.length - 1];
-    const beaconBGeo = new THREE.CylinderGeometry(1.2, 1.2, 12, 16);
+    const beaconBGeo = new THREE.CylinderGeometry(1.2, 1.2, 12, 10);
     const beaconBMat = new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.75 });
     const beaconB = new THREE.Mesh(beaconBGeo, beaconBMat);
     beaconB.position.set(endPos.x, 6, endPos.z);
@@ -1051,7 +1085,7 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
     animatedObjectsRef.current.beaconB = beaconB;
 
     // Pedestrian Marker
-    const avatarGeo = new THREE.SphereGeometry(1.4, 16, 16);
+    const avatarGeo = new THREE.SphereGeometry(1.4, 10, 8);
     const avatarMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: 0.6 });
     const avatar = new THREE.Mesh(avatarGeo, avatarMat);
     avatar.position.copy(startPos);
@@ -1145,11 +1179,11 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
     const x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     const y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
-    const raycaster = new THREE.Raycaster();
-    raycaster.setFromCamera(new THREE.Vector2(x, y), cameraRef.current);
+    pointerRef.current.set(x, y);
+    raycasterRef.current.setFromCamera(pointerRef.current, cameraRef.current);
 
     if (buildingMeshGroupRef.current) {
-      const intersects = raycaster.intersectObjects(buildingMeshGroupRef.current.children, true);
+      const intersects = raycasterRef.current.intersectObjects(buildingMeshGroupRef.current.children, true);
       if (intersects.length > 0) {
         let currentObj: THREE.Object3D | null = intersects[0].object;
         while (currentObj && !currentObj.userData?.building) {
@@ -1187,11 +1221,11 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
     const x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     const y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
-    const raycaster = new THREE.Raycaster();
-    raycaster.setFromCamera(new THREE.Vector2(x, y), cameraRef.current);
+    pointerRef.current.set(x, y);
+    raycasterRef.current.setFromCamera(pointerRef.current, cameraRef.current);
 
     if (buildingMeshGroupRef.current) {
-      const intersects = raycaster.intersectObjects(buildingMeshGroupRef.current.children, true);
+      const intersects = raycasterRef.current.intersectObjects(buildingMeshGroupRef.current.children, true);
       if (intersects.length > 0) {
         let currentObj: THREE.Object3D | null = intersects[0].object;
         while (currentObj && !currentObj.userData?.building) {

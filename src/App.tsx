@@ -15,11 +15,17 @@ import {
   BuildingCategory,
   AtmosphereLightingMode,
   CameraViewAngle,
+  CampusRouteResult,
+  RouteUnavailableResult,
+  MapLayerId,
 } from './types';
 import { HOSPITAL_INFO, HOSPITAL_BUILDINGS, BUILDING_NODE_MAP } from './data/hospitalCampusData';
 import { calculateCampusRoute, findClosestHospitalBuilding } from './services/hospitalRoutingService';
 import { Hospital3DScene } from './components/Hospital3DScene';
 import { Hospital3DControls } from './components/Hospital3DControls';
+import { HospitalMapContainer } from './components/HospitalMapContainer';
+import { HospitalMapFloatingControls } from './components/HospitalMapFloatingControls';
+import { LayerSwitcher } from './components/LayerSwitcher';
 import { HospitalHeader } from './components/HospitalHeader';
 import { HospitalSidebar } from './components/HospitalSidebar';
 import { HospitalBottomBar } from './components/HospitalBottomBar';
@@ -44,6 +50,17 @@ export default function App() {
   // Street View State
   const [isStreetViewOpen, setIsStreetViewOpen] = useState(false);
   const [streetViewNodeId, setStreetViewNodeId] = useState<string>('node-opd-front');
+
+  // View Mode: 3D interactive scene or 2D Leaflet campus map
+  const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
+
+  // 2D Map tile layer + layer switcher state
+  const [currentLayerId, setCurrentLayerId] = useState<MapLayerId>('osm-standard');
+  const [isLayerSwitcherOpen, setIsLayerSwitcherOpen] = useState(false);
+
+  // 2D Map Geolocation
+  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number; accuracy: number } | null>(null);
+  const [isLocating, setIsLocating] = useState(false);
 
   // Focus trigger for 3D Camera Target
   const [focusTrigger, setFocusTrigger] = useState<{ lat: number; lng: number; zoom?: number; key: number } | null>({
@@ -79,10 +96,16 @@ export default function App() {
   const [isPrintPassOpen, setIsPrintPassOpen] = useState(false);
 
   // Calculate Campus Route
-  const campusRoute: HospitalCampusRoute | null = useMemo(() => {
+  const campusRouteResult: CampusRouteResult | null = useMemo(() => {
     if (!originBuilding || !destinationBuilding) return null;
     return calculateCampusRoute(originBuilding.id, destinationBuilding.id, isAccessibleOnly);
   }, [originBuilding, destinationBuilding, isAccessibleOnly]);
+
+  const campusRoute: HospitalCampusRoute | null =
+    campusRouteResult?.status === 'available' ? campusRouteResult.route : null;
+
+  const routeUnavailable: RouteUnavailableResult | null =
+    campusRouteResult?.status === 'unavailable' ? campusRouteResult : null;
 
   // Handle URL Query Params for deep-linked shared route
   useEffect(() => {
@@ -109,6 +132,43 @@ export default function App() {
       zoom: HOSPITAL_INFO.zoomLevel,
       key: Date.now(),
     });
+  }, []);
+
+  // Shared building selection (3D scene + 2D map)
+  const handleSelectBuilding = useCallback((building: HospitalBuilding | null) => {
+    setSelectedBuilding(building);
+    if (building) {
+      setFocusTrigger({ lat: building.lat, lng: building.lng, zoom: 19, key: Date.now() });
+    }
+  }, []);
+
+  // Handle 2D Map Click (deselect building)
+  const handleMapClick = useCallback(() => {
+    setSelectedBuilding(null);
+  }, []);
+
+  // Handle Locate Me (2D map geolocation)
+  const handleLocateMe = useCallback(() => {
+    if (!navigator.geolocation) return;
+    setIsLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserLocation({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: pos.coords.accuracy,
+        });
+        setFocusTrigger({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          zoom: 18,
+          key: Date.now(),
+        });
+        setIsLocating(false);
+      },
+      () => setIsLocating(false),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
   }, []);
 
   // Handle Emergency SOS Trigger
@@ -138,47 +198,61 @@ export default function App() {
   // Emergency building reference
   const emergencyBuilding = HOSPITAL_BUILDINGS.find((b) => b.category === 'emergency') || HOSPITAL_BUILDINGS[0];
 
-  const handleOpenStreetView = (nodeId?: string) => {
+  const handleOpenStreetView = useCallback((nodeId?: string) => {
     if (nodeId) {
       setStreetViewNodeId(nodeId);
     }
     setIsStreetViewOpen(true);
-  };
+  }, []);
 
   return (
     <div id="hospital-app-root" className="relative w-screen h-screen overflow-hidden bg-slate-950 font-sans select-none">
-      {/* 1. Full-Screen Interactive Hospital Campus 3D Scene View */}
-      <Hospital3DScene
-        buildings={filteredBuildings}
-        selectedBuilding={selectedBuilding}
-        onSelectBuilding={(b) => {
-          setSelectedBuilding(b);
-          if (b) {
-            setFocusTrigger({ lat: b.lat, lng: b.lng, zoom: 19, key: Date.now() });
-          }
-        }}
-        campusRoute={campusRoute}
-        lightingMode={lightingMode}
-        cameraView={cameraView}
-        showWalkways={showWalkways}
-        showBuildingLabels={showBuildingLabels}
-        showTrees={showTrees}
-        floorExplodeLevel={floorExplodeLevel}
-        focusTarget={focusTrigger}
-      />
+      {/* 1. Full-Screen Campus View (3D Interactive Scene or 2D Leaflet Map) */}
+      {viewMode === '3d' ? (
+        <Hospital3DScene
+          buildings={filteredBuildings}
+          selectedBuilding={selectedBuilding}
+          onSelectBuilding={handleSelectBuilding}
+          campusRoute={campusRoute}
+          lightingMode={lightingMode}
+          cameraView={cameraView}
+          showWalkways={showWalkways}
+          showBuildingLabels={showBuildingLabels}
+          showTrees={showTrees}
+          floorExplodeLevel={floorExplodeLevel}
+          focusTarget={focusTrigger}
+        />
+      ) : (
+        <div className="relative w-full h-full bg-slate-100">
+          <HospitalMapContainer
+            currentLayerId={currentLayerId}
+            buildings={filteredBuildings}
+            selectedBuilding={selectedBuilding}
+            onSelectBuilding={handleSelectBuilding}
+            campusRoute={campusRoute}
+            userLocation={userLocation}
+            customMarkers={[]}
+            onMapClick={handleMapClick}
+            focusTarget={focusTrigger}
+            showWalkways={showWalkways}
+            showBuildingLabels={showBuildingLabels}
+            showStreetViewNodes
+            onOpenStreetView={handleOpenStreetView}
+          />
+        </div>
+      )}
 
       {/* 2. Top Application Header Toolbar */}
       <HospitalHeader
-        onSelectBuilding={(b) => {
-          setSelectedBuilding(b);
-          setFocusTrigger({ lat: b.lat, lng: b.lng, zoom: 19, key: Date.now() });
-        }}
+        onSelectBuilding={handleSelectBuilding}
         onOpenStreetView={() => handleOpenStreetView('node-opd-front')}
         onOpenEmergencySOS={handleOpenEmergencySOS}
         isSidebarOpen={isSidebarOpen}
         onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
         activeSidebarTab={activeSidebarTab}
         onSelectSidebarTab={setActiveSidebarTab}
+        viewMode={viewMode}
+        onChangeViewMode={setViewMode}
         cameraView={cameraView}
         onChangeCameraView={setCameraView}
         lightingMode={lightingMode}
@@ -201,6 +275,7 @@ export default function App() {
           setDestinationBuilding(prevOrigin);
         }}
         campusRoute={campusRoute}
+        routeUnavailable={routeUnavailable}
         isAccessibleOnly={isAccessibleOnly}
         onToggleAccessibleOnly={setIsAccessibleOnly}
         onOpenPrintPass={() => setIsPrintPassOpen(true)}
@@ -235,6 +310,11 @@ export default function App() {
                 {campusRoute.totalDistanceMeters}m
               </span>
             )}
+            {routeUnavailable && (
+              <span className="text-[10px] bg-amber-500 px-1.5 py-0.2 rounded font-bold">
+                No Route
+              </span>
+            )}
           </button>
 
           <button
@@ -251,20 +331,45 @@ export default function App() {
         </div>
       )}
 
-      {/* 5. 3D Camera, Atmosphere & Explode Controls (Bottom-Right) */}
-      <Hospital3DControls
-        lightingMode={lightingMode}
-        onChangeLightingMode={setLightingMode}
-        cameraView={cameraView}
-        onChangeCameraView={setCameraView}
-        showWalkways={showWalkways}
-        onToggleWalkways={() => setShowWalkways(!showWalkways)}
-        showBuildingLabels={showBuildingLabels}
-        onToggleBuildingLabels={() => setShowBuildingLabels(!showBuildingLabels)}
-        floorExplodeLevel={floorExplodeLevel}
-        onChangeFloorExplodeLevel={setFloorExplodeLevel}
-        onResetFocus={handleResetCenter}
-      />
+      {/* 5. View-Specific Controls (Bottom-Right) */}
+      {viewMode === '3d' ? (
+        <Hospital3DControls
+          lightingMode={lightingMode}
+          onChangeLightingMode={setLightingMode}
+          cameraView={cameraView}
+          onChangeCameraView={setCameraView}
+          showWalkways={showWalkways}
+          onToggleWalkways={() => setShowWalkways(!showWalkways)}
+          showBuildingLabels={showBuildingLabels}
+          onToggleBuildingLabels={() => setShowBuildingLabels(!showBuildingLabels)}
+          floorExplodeLevel={floorExplodeLevel}
+          onChangeFloorExplodeLevel={setFloorExplodeLevel}
+          onResetFocus={handleResetCenter}
+        />
+      ) : (
+        <>
+          <HospitalMapFloatingControls
+            onLocateMe={handleLocateMe}
+            isLocating={isLocating}
+            onResetFocus={handleResetCenter}
+            showWalkways={showWalkways}
+            onToggleWalkways={() => setShowWalkways(!showWalkways)}
+            showBuildingLabels={showBuildingLabels}
+            onToggleBuildingLabels={() => setShowBuildingLabels(!showBuildingLabels)}
+          />
+
+          {/* 2D Map Tile Layer Switcher */}
+          <div className="absolute top-14 sm:top-16 right-2 sm:right-3 z-20 pointer-events-auto">
+            <LayerSwitcher
+              currentLayerId={currentLayerId}
+              onSelectLayer={setCurrentLayerId}
+              isOpen={isLayerSwitcherOpen}
+              onToggle={() => setIsLayerSwitcherOpen(!isLayerSwitcherOpen)}
+              standalone
+            />
+          </div>
+        </>
+      )}
 
       {/* 6. Bottom Campus Legend & Category Filter Bar */}
       <HospitalBottomBar

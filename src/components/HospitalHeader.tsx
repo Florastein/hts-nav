@@ -11,6 +11,7 @@ import {
   Box,
   Compass,
   Sparkles,
+  Map,
 } from 'lucide-react';
 import { HospitalBuilding, BuildingCategory, AtmosphereLightingMode, CameraViewAngle } from '../types';
 import { HOSPITAL_INFO } from '../data/hospitalCampusData';
@@ -24,6 +25,8 @@ interface HospitalHeaderProps {
   onToggleSidebar: () => void;
   activeSidebarTab: 'directions' | 'directory';
   onSelectSidebarTab: (tab: 'directions' | 'directory') => void;
+  viewMode: '3d' | '2d';
+  onChangeViewMode: (mode: '3d' | '2d') => void;
   cameraView: CameraViewAngle;
   onChangeCameraView: (view: CameraViewAngle) => void;
   lightingMode: AtmosphereLightingMode;
@@ -38,6 +41,8 @@ export const HospitalHeader: React.FC<HospitalHeaderProps> = ({
   onToggleSidebar,
   activeSidebarTab,
   onSelectSidebarTab,
+  viewMode,
+  onChangeViewMode,
   cameraView,
   onChangeCameraView,
   lightingMode,
@@ -78,7 +83,7 @@ export const HospitalHeader: React.FC<HospitalHeaderProps> = ({
             <span className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-emerald-500/20 animate-pulse" title="Campus open & operational" />
           </div>
           <span className="text-[10px] font-semibold text-blue-600 tracking-wider uppercase mt-0.5 block">
-            3D Campus Wayfinding & Navigation
+            {viewMode === '3d' ? '3D Campus Wayfinding & Navigation' : '2D Campus Map & Navigation'}
           </span>
         </div>
       </div>
@@ -206,27 +211,59 @@ export const HospitalHeader: React.FC<HospitalHeaderProps> = ({
           <span className="hidden md:inline">Directory</span>
         </button>
 
+        {/* 3D / 2D View Mode Toggle */}
+        <div className="flex items-center gap-0.5 bg-white/70 border border-slate-200/80 rounded-lg p-0.5 shadow-2xs backdrop-blur-sm">
+          <button
+            onClick={() => onChangeViewMode('3d')}
+            className={`p-2 rounded-md text-xs font-semibold flex items-center gap-1 transition-all touch-manipulation ${
+              viewMode === '3d'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-white active:scale-[0.98]'
+            }`}
+            title="Switch to 3D interactive campus view"
+            aria-label="3D view"
+          >
+            <Box className="w-3.5 h-3.5" />
+            <span className="hidden lg:inline">3D</span>
+          </button>
+          <button
+            onClick={() => onChangeViewMode('2d')}
+            className={`p-2 rounded-md text-xs font-semibold flex items-center gap-1 transition-all touch-manipulation ${
+              viewMode === '2d'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-white active:scale-[0.98]'
+            }`}
+            title="Switch to 2D campus map"
+            aria-label="2D map"
+          >
+            <Map className="w-3.5 h-3.5" />
+            <span className="hidden lg:inline">2D</span>
+          </button>
+        </div>
+
         {/* 3D View Angle Switcher (Desktop / Tablet) */}
-        <button
-          onClick={() => {
-            const views: CameraViewAngle[] = ['perspective', 'isometric', 'topdown', 'ground'];
-            const nextIdx = (views.indexOf(cameraView) + 1) % views.length;
-            onChangeCameraView(views[nextIdx]);
-          }}
-          className="hidden sm:flex px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium bg-white/70 hover:bg-white text-slate-700 hover:text-slate-900 border border-slate-200/80 shadow-2xs backdrop-blur-sm items-center gap-1.5 transition-all active:scale-[0.98] touch-manipulation"
-          title="Switch 3D Camera View (Orbit, 45°, Top-Down, Ground)"
-        >
-          <Compass className="w-3.5 h-3.5 text-blue-600" />
-          <span className="hidden lg:inline">
-            {cameraView === 'isometric'
-              ? 'Isometric'
-              : cameraView === 'topdown'
-              ? 'Top-Down'
-              : cameraView === 'ground'
-              ? 'Ground'
-              : '3D Orbit'}
-          </span>
-        </button>
+        {viewMode === '3d' && (
+          <button
+            onClick={() => {
+              const views: CameraViewAngle[] = ['perspective', 'isometric', 'topdown', 'ground'];
+              const nextIdx = (views.indexOf(cameraView) + 1) % views.length;
+              onChangeCameraView(views[nextIdx]);
+            }}
+            className="hidden sm:flex px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium bg-white/70 hover:bg-white text-slate-700 hover:text-slate-900 border border-slate-200/80 shadow-2xs backdrop-blur-sm items-center gap-1.5 transition-all active:scale-[0.98] touch-manipulation"
+            title="Switch 3D Camera View (Orbit, 45°, Top-Down, Ground)"
+          >
+            <Compass className="w-3.5 h-3.5 text-blue-600" />
+            <span className="hidden lg:inline">
+              {cameraView === 'isometric'
+                ? 'Isometric'
+                : cameraView === 'topdown'
+                ? 'Top-Down'
+                : cameraView === 'ground'
+                ? 'Ground'
+                : '3D Orbit'}
+            </span>
+          </button>
+        )}
 
         {/* Emergency SOS High-Priority Button */}
         <button

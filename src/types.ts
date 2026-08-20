@@ -139,6 +139,25 @@ export interface HospitalCampusRoute {
   }[];
 }
 
+// Safety-first routing: never return a straight-line fallback across a hospital
+// campus. If the walkway network cannot produce a valid path, report it as
+// unavailable so users are pointed to staff rather than through restricted areas.
+export type RouteUnavailableReason =
+  | 'no-path' // No connection exists on the walkway network at all
+  | 'no-accessible-path' // Only non-step-free routes exist (filtered out)
+  | 'no-node-mapping'; // Building has no entry in BUILDING_NODE_MAP
+
+export interface RouteUnavailableResult {
+  status: 'unavailable';
+  reason: RouteUnavailableReason;
+  originBuilding: HospitalBuilding;
+  destinationBuilding: HospitalBuilding;
+}
+
+export type CampusRouteResult =
+  | { status: 'available'; route: HospitalCampusRoute }
+  | RouteUnavailableResult;
+
 export interface CustomMarker {
   id: string;
   title: string;

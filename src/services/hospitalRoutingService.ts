@@ -2,6 +2,7 @@ import {
   HospitalBuilding,
   CampusWalkwayNode,
   HospitalCampusRoute,
+  CampusRouteResult,
 } from '../types';
 import {
   HOSPITAL_BUILDINGS,
@@ -49,14 +50,70 @@ CAMPUS_WALKWAY_NODES.forEach((n) => nodeMap.set(n.id, n));
 const buildingMap = new Map<string, HospitalBuilding>();
 HOSPITAL_BUILDINGS.forEach((b) => buildingMap.set(b.id, b));
 
+// ---------------------------------------------------------------------------
+// Lightweight binary min-heap priority queue for Dijkstra.
+// This gives O((V + E) log V) complexity vs the previous O(V²) linear scan.
+// ---------------------------------------------------------------------------
+class MinHeap {
+  private data: { id: string; dist: number }[] = [];
+
+  get size() {
+    return this.data.length;
+  }
+
+  push(item: { id: string; dist: number }) {
+    this.data.push(item);
+    this._bubbleUp(this.data.length - 1);
+  }
+
+  pop(): { id: string; dist: number } | undefined {
+    if (this.data.length === 0) return undefined;
+    const top = this.data[0];
+    const last = this.data.pop()!;
+    if (this.data.length > 0) {
+      this.data[0] = last;
+      this._siftDown(0);
+    }
+    return top;
+  }
+
+  private _bubbleUp(i: number) {
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (this.data[parent].dist <= this.data[i].dist) break;
+      [this.data[parent], this.data[i]] = [this.data[i], this.data[parent]];
+      i = parent;
+    }
+  }
+
+  private _siftDown(i: number) {
+    const n = this.data.length;
+    while (true) {
+      let smallest = i;
+      const l = 2 * i + 1;
+      const r = 2 * i + 2;
+      if (l < n && this.data[l].dist < this.data[smallest].dist) smallest = l;
+      if (r < n && this.data[r].dist < this.data[smallest].dist) smallest = r;
+      if (smallest === i) break;
+      [this.data[smallest], this.data[i]] = [this.data[i], this.data[smallest]];
+      i = smallest;
+    }
+  }
+}
+
 /**
  * Compute optimal campus route between two hospital buildings using Dijkstra
+ * with a binary min-heap priority queue (O((V+E) log V)).
+ *
+ * Safety-first: if no valid path exists on the walkway network, this returns a
+ * "unavailable" result instead of falling back to a straight-line shortcut,
+ * which could route people through restricted or inaccessible areas.
  */
 export function calculateCampusRoute(
   originBuildingId: string,
   destinationBuildingId: string,
   accessibleOnly: boolean = false
-): HospitalCampusRoute | null {
+): CampusRouteResult | null {
   const originBuilding = buildingMap.get(originBuildingId);
   const destBuilding = buildingMap.get(destinationBuildingId);
 
@@ -64,70 +121,84 @@ export function calculateCampusRoute(
 
   if (originBuildingId === destinationBuildingId) {
     return {
-      originBuilding,
-      destinationBuilding: destBuilding,
-      coordinates: [
-        [originBuilding.lat, originBuilding.lng],
-      ],
-      totalDistanceMeters: 0,
-      estimatedWalkingMinutes: 0,
-      isWheelchairAccessible: true,
-      isCoveredWalkway: true,
-      steps: [
-        {
-          instruction: `You are already at ${originBuilding.name}`,
-          distanceMeters: 0,
-          isCovered: true,
-          landmark: originBuilding.shortName,
-        },
-      ],
+      status: 'available',
+      route: {
+        originBuilding,
+        destinationBuilding: destBuilding,
+        coordinates: [
+          [originBuilding.lat, originBuilding.lng],
+        ],
+        totalDistanceMeters: 0,
+        estimatedWalkingMinutes: 0,
+        isWheelchairAccessible: true,
+        isCoveredWalkway: true,
+        steps: [
+          {
+            instruction: `You are already at ${originBuilding.name}`,
+            distanceMeters: 0,
+            isCovered: true,
+            landmark: originBuilding.shortName,
+          },
+        ],
+      },
     };
   }
 
-  const startNodeId = BUILDING_NODE_MAP[originBuildingId] || 'node-opd-front';
-  const endNodeId = BUILDING_NODE_MAP[destinationBuildingId] || 'node-emergency-hub';
+  // Explicitly guard missing node mappings rather than silently using a wrong node.
+  const startNodeId = BUILDING_NODE_MAP[originBuildingId];
+  const endNodeId = BUILDING_NODE_MAP[destinationBuildingId];
 
-  // Dijkstra algorithm
+  if (!startNodeId) {
+    return {
+      status: 'unavailable',
+      reason: 'no-node-mapping',
+      originBuilding,
+      destinationBuilding: destBuilding,
+    };
+  }
+  if (!endNodeId) {
+    return {
+      status: 'unavailable',
+      reason: 'no-node-mapping',
+      originBuilding,
+      destinationBuilding: destBuilding,
+    };
+  }
+
+  // --- Dijkstra with binary min-heap ---
   const distances = new Map<string, number>();
   const previous = new Map<string, { nodeId: string; edge: GraphNodeAdj } | null>();
-  const unvisited = new Set<string>();
+  const visited = new Set<string>();
 
   CAMPUS_WALKWAY_NODES.forEach((node) => {
     distances.set(node.id, Infinity);
     previous.set(node.id, null);
-    unvisited.add(node.id);
   });
 
   distances.set(startNodeId, 0);
 
-  while (unvisited.size > 0) {
-    // Find node with minimum distance
-    let currentId: string | null = null;
-    let minDistance = Infinity;
+  const pq = new MinHeap();
+  pq.push({ id: startNodeId, dist: 0 });
 
-    unvisited.forEach((id) => {
-      const d = distances.get(id) ?? Infinity;
-      if (d < minDistance) {
-        minDistance = d;
-        currentId = id;
-      }
-    });
+  while (pq.size > 0) {
+    const current = pq.pop()!;
+    const { id: currentId, dist: currentDist } = current;
 
-    if (!currentId || minDistance === Infinity || currentId === endNodeId) {
-      break;
-    }
+    if (visited.has(currentId)) continue;
+    visited.add(currentId);
 
-    unvisited.delete(currentId);
+    if (currentId === endNodeId) break;
 
     const neighbors = graph.get(currentId) || [];
     for (const edge of neighbors) {
-      if (!unvisited.has(edge.targetNodeId)) continue;
+      if (visited.has(edge.targetNodeId)) continue;
       if (accessibleOnly && !edge.isAccessible) continue;
 
-      const alt = minDistance + edge.distance;
+      const alt = currentDist + edge.distance;
       if (alt < (distances.get(edge.targetNodeId) ?? Infinity)) {
         distances.set(edge.targetNodeId, alt);
         previous.set(edge.targetNodeId, { nodeId: currentId, edge });
+        pq.push({ id: edge.targetNodeId, dist: alt });
       }
     }
   }
@@ -147,27 +218,27 @@ export function calculateCampusRoute(
   }
 
   if (pathNodeIds.length === 0 || pathNodeIds[0] !== startNodeId) {
-    // Fallback direct line if disconnected
-    const directDist = Math.round(calculateDistance(originBuilding.lat, originBuilding.lng, destBuilding.lat, destBuilding.lng));
+    // Safety-first: no valid path on the walkway network. Never fall back to a
+    // straight-line shortcut, which could cross restricted or inaccessible areas.
+    if (accessibleOnly) {
+      // A step-free route was requested but blocked. Check whether any
+      // (non-step-free) path exists so we can give a precise reason to staff.
+      const unrestricted = calculateCampusRoute(originBuildingId, destinationBuildingId, false);
+      if (unrestricted?.status === 'available') {
+        return {
+          status: 'unavailable',
+          reason: 'no-accessible-path',
+          originBuilding,
+          destinationBuilding: destBuilding,
+        };
+      }
+    }
+
     return {
+      status: 'unavailable',
+      reason: 'no-path',
       originBuilding,
       destinationBuilding: destBuilding,
-      coordinates: [
-        [originBuilding.lat, originBuilding.lng],
-        [destBuilding.lat, destBuilding.lng],
-      ],
-      totalDistanceMeters: directDist,
-      estimatedWalkingMinutes: Math.max(1, Math.round(directDist / 70)),
-      isWheelchairAccessible: true,
-      isCoveredWalkway: false,
-      steps: [
-        {
-          instruction: `Walk from ${originBuilding.shortName} towards ${destBuilding.shortName}`,
-          distanceMeters: directDist,
-          isCovered: false,
-          landmark: destBuilding.shortName,
-        },
-      ],
     };
   }
 
@@ -229,14 +300,17 @@ export function calculateCampusRoute(
   const estimatedMinutes = Math.max(1, Math.round(totalDistance / 65)); // ~65m per min average walking speed for patients
 
   return {
-    originBuilding,
-    destinationBuilding: destBuilding,
-    coordinates,
-    totalDistanceMeters: totalDistance,
-    estimatedWalkingMinutes: estimatedMinutes,
-    isWheelchairAccessible: allAccessible,
-    isCoveredWalkway: allCovered,
-    steps,
+    status: 'available',
+    route: {
+      originBuilding,
+      destinationBuilding: destBuilding,
+      coordinates,
+      totalDistanceMeters: totalDistance,
+      estimatedWalkingMinutes: estimatedMinutes,
+      isWheelchairAccessible: allAccessible,
+      isCoveredWalkway: allCovered,
+      steps,
+    },
   };
 }
 

@@ -1,12 +1,22 @@
 import { HospitalBuilding, CampusWalkwayNode, CampusWalkwayEdge } from '../types';
 
+export const CAMPUS_BOUNDARY = [
+  [6.603114452592528, 0.4834009986763854],
+  [6.602830629785332, 0.4853946525033694],
+  [6.599447196327335, 0.484810094393677],
+  [6.599666615001329, 0.4828619253152735],
+] as const;
+
 export const HOSPITAL_INFO = {
   name: 'Ho Teaching Hospital (HTH)',
   localName: 'Trafalgar Regional Medical & Teaching Centre',
   city: 'Ho, Volta Region',
   country: 'Ghana',
-  centerLat: 6.602224,
-  centerLng: 0.484823,
+  // GPS anchor point for the real-world campus. The current 3D model was built relative
+  // to the main gate, so this center is shifted so that the gate aligns with the actual
+  // site coordinates while preserving all internal building positions and proportions.
+  centerLat: 6.603906797034578,
+  centerLng: 0.48541889899511187,
   zoomLevel: 18,
   emergencyPhone: '+233 362 026 312',
   ambulanceDirect: '112 / 193',
@@ -15,15 +25,59 @@ export const HOSPITAL_INFO = {
   triageDesk: 'Ext. 102',
 };
 
+// Help/desk fallback used when a route is unavailable so visitors are directed
+// to staff instead of being sent across restricted or inaccessible areas.
+export const HOSPITAL_HELP_DESKS = {
+  mainReception: {
+    id: 'b-opd',
+    name: 'Main Reception & Information Desk',
+    location: 'Central Hospital Complex — Main OPD Lobby',
+    phone: '+233 362 026 311',
+    extension: 'Ext. 101',
+    hours: 'OPD hours: Mon–Sat 7 AM – 5 PM',
+  },
+  visitorInformation: {
+    id: 'b-main-gate',
+    name: 'Visitor Information Desk',
+    location: 'South Main Campus Entrance Gate',
+    phone: '+233 362 026 311',
+    extension: 'Ext. 100',
+    hours: 'Open 24/7',
+  },
+  triage: {
+    id: 'b-emergency',
+    name: 'Triage / Emergency Reception',
+    location: 'Accident & Emergency Pavilion (A&E)',
+    phone: '+233 362 026 312',
+    extension: 'Ext. 102',
+    hours: 'Open 24/7',
+  },
+} as const;
+
+// Campus border fence from the real-world site perimeter. This keeps all derived
+// campus points inside the authorized footprint even though the 3D model keeps its internal
+// relative layout and offsets.
+const CAMPUS_LAT_MIN = Math.min(...CAMPUS_BOUNDARY.map(([lat]) => lat));
+const CAMPUS_LAT_MAX = Math.max(...CAMPUS_BOUNDARY.map(([lat]) => lat));
+const CAMPUS_LNG_MIN = Math.min(...CAMPUS_BOUNDARY.map(([, lng]) => lng));
+const CAMPUS_LNG_MAX = Math.max(...CAMPUS_BOUNDARY.map(([, lng]) => lng));
+
+export function clampToCampusBoundary(lat: number, lng: number): { lat: number; lng: number } {
+  return {
+    lat: Math.min(Math.max(lat, CAMPUS_LAT_MIN), CAMPUS_LAT_MAX),
+    lng: Math.min(Math.max(lng, CAMPUS_LNG_MIN), CAMPUS_LNG_MAX),
+  };
+}
+
 // Helper to convert 3D meter offsets (X, Z) into GPS Lat/Lng
 // X is West (-) to East (+)
 // Z is North (-) to South (+)
 export function offsetToLatLng(xMeters: number, zMeters: number): { lat: number; lng: number } {
-  const centerLat = 6.602224;
-  const centerLng = 0.484823;
+  const centerLat = HOSPITAL_INFO.centerLat;
+  const centerLng = HOSPITAL_INFO.centerLng;
   const lat = centerLat - zMeters / 111000;
   const lng = centerLng + xMeters / 110260;
-  return { lat, lng };
+  return clampToCampusBoundary(lat, lng);
 }
 
 export function makeBoxPolygon(x: number, z: number, width: number, depth: number): [number, number][] {
@@ -39,6 +93,70 @@ export function makeBoxPolygon(x: number, z: number, width: number, depth: numbe
     [p3.lat, p3.lng],
     [p4.lat, p4.lng],
   ];
+}
+
+function makeGpsBoxPolygon(lat: number, lng: number, width: number, depth: number): [number, number][] {
+  const latOffset = depth / 2 / 111000;
+  const lngOffset = width / 2 / 110260;
+  return [
+    [lat + latOffset, lng - lngOffset],
+    [lat + latOffset, lng + lngOffset],
+    [lat - latOffset, lng + lngOffset],
+    [lat - latOffset, lng - lngOffset],
+  ];
+}
+
+function makePlottedBuilding(
+  id: string,
+  code: string,
+  name: string,
+  shortName: string,
+  category: HospitalBuilding['category'],
+  lat: number,
+  lng: number,
+  color: string,
+  description: string,
+  keyServices: string[],
+): HospitalBuilding {
+  return {
+    id,
+    code,
+    name,
+    shortName,
+    category,
+    description,
+    lat,
+    lng,
+    polygon: makeGpsBoxPolygon(lat, lng, 24, 18),
+    color,
+    icon: 'Building2',
+    is24Hours: false,
+    operatingHours: 'Contact hospital reception for current hours',
+    contactPhone: HOSPITAL_INFO.mainSwitchboard,
+    extension: HOSPITAL_INFO.receptionDesk.replace('Ext. ', ''),
+    floors: [
+      {
+        floorNumber: 0,
+        floorName: 'Ground Floor',
+        rooms: [],
+        services: keyServices,
+        wheelchairAccessible: true,
+        restroomsAvailable: true,
+        elevatorAvailable: false,
+      },
+    ],
+    entrances: [
+      {
+        name: `${shortName} entrance`,
+        lat,
+        lng,
+        isWheelchairAccessible: true,
+      },
+    ],
+    commonSymptoms: [name.toLowerCase(), shortName.toLowerCase()],
+    keyServices,
+    patientTips: ['Use the plotted GPS point as the building reference. Ask the information desk for access directions.'],
+  };
 }
 
 export const HOSPITAL_BUILDINGS: HospitalBuilding[] = [
@@ -228,6 +346,18 @@ export const HOSPITAL_BUILDINGS: HospitalBuilding[] = [
     ],
     entrances: [
       {
+        name: 'Blood Center Entrance',
+        lat: 6.601886118813474,
+        lng: 0.48447388724377594,
+        isWheelchairAccessible: true,
+      },
+      {
+        name: 'Laboratory Reception',
+        lat: 6.6015130944487135,
+        lng: 0.48438570916512885,
+        isWheelchairAccessible: true,
+      },
+      {
         name: 'Block E South Walkway Entrance',
         lat: offsetToLatLng(40, -50).lat,
         lng: offsetToLatLng(40, -50).lng,
@@ -297,6 +427,24 @@ export const HOSPITAL_BUILDINGS: HospitalBuilding[] = [
       },
     ],
     entrances: [
+      {
+        name: 'Administration Main Foyer',
+        lat: 6.602281739993593,
+        lng: 0.48443956503295643,
+        isWheelchairAccessible: true,
+      },
+      {
+        name: 'Central Pharmacy Counter',
+        lat: 6.601574421949174,
+        lng: 0.484068237624431,
+        isWheelchairAccessible: true,
+      },
+      {
+        name: 'Medical Store',
+        lat: 6.601928386392517,
+        lng: 0.48417924689271524,
+        isWheelchairAccessible: true,
+      },
       {
         name: 'Administration Main Foyer & Pharmacy Portal',
         lat: offsetToLatLng(105, -50).lat,
@@ -840,6 +988,55 @@ export const HOSPITAL_BUILDINGS: HospitalBuilding[] = [
     keyServices: ['Campus Security', 'Information Desk', 'Wheelchair Access'],
     patientTips: ['Start of the covered central north-south walkway artery'],
   },
+
+  makePlottedBuilding(
+    'b-opd-gps',
+    'OPD-GPS',
+    'Outpatient Department (OPD)',
+    'Outpatient Department',
+    'opd',
+    offsetToLatLng(-20, 10).lat,
+    offsetToLatLng(-20, 10).lng,
+    '#F97316',
+    'GPS reference point for the outpatient department.',
+    ['Outpatient consultations', 'Patient registration', 'Clinical triage'],
+  ),
+  makePlottedBuilding(
+    'b-pharmacy-gps',
+    'PHARMACY-GPS',
+    'Pharmacy Building',
+    'Pharmacy Building',
+    'pharmacy',
+    offsetToLatLng(90, -45).lat,
+    offsetToLatLng(90, -45).lng,
+    '#7C3AED',
+    'GPS reference point for the pharmacy building.',
+    ['Prescription dispensing', 'Medication counselling', 'Pharmacy services'],
+  ),
+  makePlottedBuilding(
+    'b-mortuary',
+    'MORTUARY',
+    'Mortuary & Histopathology Section',
+    'Mortuary & Histopathology',
+    'services',
+    offsetToLatLng(-115, -70).lat,
+    offsetToLatLng(-115, -70).lng,
+    '#64748B',
+    'Mortuary and histopathology support section plotted from the supplied GPS reference.',
+    ['Mortuary services', 'Histopathology support'],
+  ),
+  makePlottedBuilding(
+    'b-staff-quarters',
+    'STAFF-QUARTERS',
+    'Staff Quarters & Residential Area',
+    'Staff Quarters',
+    'services',
+    offsetToLatLng(-125, -105).lat,
+    offsetToLatLng(-125, -105).lng,
+    '#CA8A04',
+    'Northwest staff quarters and residential area plotted from the supplied GPS reference.',
+    ['Staff accommodation', 'Residential services'],
+  ),
 ];
 
 // =========================================================================
