@@ -7,6 +7,22 @@ export const CAMPUS_BOUNDARY = [
   [6.599666615001329, 0.4828619253152735],
 ] as const;
 
+const CAMPUS_METERS_PER_LATITUDE = 111000;
+const CAMPUS_METERS_PER_LONGITUDE = 110260;
+const CAMPUS_BOUNDARY_METERS = CAMPUS_BOUNDARY.map(([lat, lng]) => ({
+  x: lng * CAMPUS_METERS_PER_LONGITUDE,
+  z: lat * CAMPUS_METERS_PER_LATITUDE,
+}));
+
+export const CAMPUS_WIDTH_METERS = Math.max(...CAMPUS_BOUNDARY_METERS.map(({ x }) => x)) - Math.min(...CAMPUS_BOUNDARY_METERS.map(({ x }) => x));
+export const CAMPUS_DEPTH_METERS = Math.max(...CAMPUS_BOUNDARY_METERS.map(({ z }) => z)) - Math.min(...CAMPUS_BOUNDARY_METERS.map(({ z }) => z));
+export const CAMPUS_AREA_SQUARE_METERS = Math.abs(
+  CAMPUS_BOUNDARY_METERS.reduce((area, point, index) => {
+    const nextPoint = CAMPUS_BOUNDARY_METERS[(index + 1) % CAMPUS_BOUNDARY_METERS.length];
+    return area + point.x * nextPoint.z - nextPoint.x * point.z;
+  }, 0) / 2,
+);
+
 export const HOSPITAL_INFO = {
   name: 'Ho Teaching Hospital (HTH)',
   localName: 'Trafalgar Regional Medical & Teaching Centre',
@@ -75,8 +91,8 @@ export function clampToCampusBoundary(lat: number, lng: number): { lat: number; 
 export function offsetToLatLng(xMeters: number, zMeters: number): { lat: number; lng: number } {
   const centerLat = HOSPITAL_INFO.centerLat;
   const centerLng = HOSPITAL_INFO.centerLng;
-  const lat = centerLat - zMeters / 111000;
-  const lng = centerLng + xMeters / 110260;
+  const lat = centerLat - zMeters / CAMPUS_METERS_PER_LATITUDE;
+  const lng = centerLng + xMeters / CAMPUS_METERS_PER_LONGITUDE;
   return clampToCampusBoundary(lat, lng);
 }
 
@@ -117,6 +133,7 @@ function makePlottedBuilding(
   color: string,
   description: string,
   keyServices: string[],
+  polygon?: [number, number][],
 ): HospitalBuilding {
   return {
     id,
@@ -127,7 +144,7 @@ function makePlottedBuilding(
     description,
     lat,
     lng,
-    polygon: makeGpsBoxPolygon(lat, lng, 24, 18),
+    polygon: polygon ?? makeGpsBoxPolygon(lat, lng, 24, 18),
     color,
     icon: 'Building2',
     is24Hours: false,
@@ -307,13 +324,18 @@ export const HOSPITAL_BUILDINGS: HospitalBuilding[] = [
   {
     id: 'b-block-e',
     code: 'BLK-E',
-    name: 'Block E: Clinical Sciences, Labs & Dialysis',
+    name: 'Block E: K1 Pharmacy, K2 Stores, K3 Laboratory & K4 Blood Centre',
     shortName: 'Block E (Labs & Dialysis)',
     category: 'laboratory',
     description: 'Specialized clinical sciences complex housing fully automated diagnostic biochemistry, blood transfusion service, and renal haemodialysis unit.',
-    lat: offsetToLatLng(40, -70).lat,
-    lng: offsetToLatLng(40, -70).lng,
-    polygon: makeBoxPolygon(40, -70, 46, 36),
+    lat: 6.601703403200751,
+    lng: 0.4842420842140319,
+    polygon: [
+      [6.602006371983202, 0.4840409980158198],
+      [6.6019263549151175, 0.4845271052250065],
+      [6.601399389576437, 0.48444549329642805],
+      [6.601481496328249, 0.4839547392188736],
+    ],
     color: '#9D174D', // Magenta/Maroon
     icon: 'TestTube2',
     is24Hours: true,
@@ -373,13 +395,18 @@ export const HOSPITAL_BUILDINGS: HospitalBuilding[] = [
   {
     id: 'b-admin',
     code: 'ADMIN-DIR',
-    name: 'Hospital Administration & Central Pharmacy',
-    shortName: 'Administration & Pharmacy',
+    name: 'Hospital Administration',
+    shortName: 'Administration',
     category: 'administration',
     description: 'Directorate offices of the Chief Executive Officer, Medical Director, Central Pharmacy Dispensary, and Conference Auditorium.',
-    lat: offsetToLatLng(105, -70).lat,
-    lng: offsetToLatLng(105, -70).lng,
-    polygon: makeBoxPolygon(105, -70, 48, 36),
+    lat: 6.602287258105182,
+    lng: 0.4844186897822108,
+    polygon: [
+      [6.602314975791647, 0.4845931579675128],
+      [6.602191472872127, 0.4845744158920016],
+      [6.602254189787664, 0.48424126831325714],
+      [6.60238839396929, 0.48426591695606863],
+    ],
     color: '#6366F1', // Indigo / Purple
     icon: 'Building2',
     is24Hours: true,
@@ -907,47 +934,6 @@ export const HOSPITAL_BUILDINGS: HospitalBuilding[] = [
     patientTips: ['Located via the north perimeter service road'],
   },
 
-  // 13. EAST GATE & SECURITY CHECKPOINT (Far-Right Entry)
-  {
-    id: 'b-east-gate',
-    code: 'EAST-GATE',
-    name: 'East Campus Gate & Triage Checkpoint',
-    shortName: 'East Gate & Checkpoint',
-    category: 'entrance',
-    description: 'Secondary vehicular and ambulance access gate with pedestrian security turnstiles and eastern access control.',
-    lat: offsetToLatLng(182, 42).lat,
-    lng: offsetToLatLng(182, 42).lng,
-    polygon: makeBoxPolygon(182, 42, 14, 14),
-    color: '#475569',
-    icon: 'DoorOpen',
-    is24Hours: true,
-    operatingHours: '24/7 Guarded Gate',
-    contactPhone: '+233 362 026 311',
-    extension: '100',
-    floors: [
-      {
-        floorNumber: 0,
-        floorName: 'Ground Level',
-        rooms: ['East Security Checkpoint Booth', 'Ambulance Priority Gate', 'Pedestrian Turnstiles'],
-        services: ['Vehicle Access Control', 'Directions & Security'],
-        wheelchairAccessible: true,
-        restroomsAvailable: false,
-        elevatorAvailable: false,
-      },
-    ],
-    entrances: [
-      {
-        name: 'East Gate Portal',
-        lat: offsetToLatLng(182, 42).lat,
-        lng: offsetToLatLng(182, 42).lng,
-        isWheelchairAccessible: true,
-      },
-    ],
-    commonSymptoms: ['east gate', 'exit', 'way out', 'security', 'entrance'],
-    keyServices: ['24/7 Security Gate', 'Ambulance Clearance'],
-    patientTips: ['Direct pedestrian covered walkway leads straight to the hospital core'],
-  },
-
   // 14. SOUTH MAIN CAMPUS ENTRANCE GATE & SECURITY POST
   {
     id: 'b-main-gate',
@@ -956,9 +942,14 @@ export const HOSPITAL_BUILDINGS: HospitalBuilding[] = [
     shortName: 'Main Entrance Gate',
     category: 'entrance',
     description: 'Primary vehicular barrier, visitor information centre, and pedestrian turnstiles at the southern gateway.',
-    lat: offsetToLatLng(-60, 110).lat,
-    lng: offsetToLatLng(-60, 110).lng,
-    polygon: makeBoxPolygon(-60, 110, 22, 12),
+    lat: 6.602897850988375,
+    lng: 0.48478864039110575,
+    polygon: [
+      [6.602922214064769, 0.4848526812430958],
+      [6.602940867767568, 0.48473242189354365],
+      [6.602872938398885, 0.484726643647202],
+      [6.602855383722279, 0.48484281478058167],
+    ],
     color: '#475569',
     icon: 'DoorOpen',
     is24Hours: true,
@@ -979,8 +970,8 @@ export const HOSPITAL_BUILDINGS: HospitalBuilding[] = [
     entrances: [
       {
         name: 'South Main Campus Gate',
-        lat: offsetToLatLng(-60, 110).lat,
-        lng: offsetToLatLng(-60, 110).lng,
+        lat: 6.602897850988375,
+        lng: 0.48478864039110575,
         isWheelchairAccessible: true,
       },
     ],
@@ -1004,14 +995,20 @@ export const HOSPITAL_BUILDINGS: HospitalBuilding[] = [
   makePlottedBuilding(
     'b-pharmacy-gps',
     'PHARMACY-GPS',
-    'Pharmacy Building',
-    'Pharmacy Building',
+    'Pharmacy Annex',
+    'Pharmacy Annex',
     'pharmacy',
-    offsetToLatLng(90, -45).lat,
-    offsetToLatLng(90, -45).lng,
+    6.602762597938106,
+    0.48459014876349105,
     '#7C3AED',
     'GPS reference point for the pharmacy building.',
     ['Prescription dispensing', 'Medication counselling', 'Pharmacy services'],
+    [
+      [6.602861566046225, 0.4846651742684079],
+      [6.602887388203462, 0.4845426595746256],
+      [6.602656905975237, 0.4845143617986859],
+      [6.602644531527499, 0.4846383994122448],
+    ],
   ),
   makePlottedBuilding(
     'b-mortuary',
@@ -1024,6 +1021,78 @@ export const HOSPITAL_BUILDINGS: HospitalBuilding[] = [
     '#64748B',
     'Mortuary and histopathology support section plotted from the supplied GPS reference.',
     ['Mortuary services', 'Histopathology support'],
+  ),
+  makePlottedBuilding(
+    'b-ct-scan',
+    'CT-SCAN',
+    'CT Scan Unit',
+    'CT Scan',
+    'diagnostics',
+    6.602826984112445,
+    0.4841101050172707,
+    '#2563EB',
+    'Dedicated computed tomography imaging unit plotted from the supplied GPS footprint.',
+    ['CT imaging', 'Computed tomography', 'Diagnostic imaging'],
+    [
+      [6.602928147200904, 0.48418235751803196],
+      [6.602703845119683, 0.48414319759224256],
+      [6.602952708997915, 0.4840756351981714],
+      [6.602723235131278, 0.48403922976063685],
+    ],
+  ),
+  makePlottedBuilding(
+    'b-mri',
+    'MRI',
+    'MRI Unit',
+    'MRI',
+    'diagnostics',
+    6.602859738878867,
+    0.4839488455532196,
+    '#0EA5E9',
+    'Magnetic resonance imaging unit plotted from the supplied GPS footprint.',
+    ['MRI imaging', 'Magnetic resonance imaging', 'Diagnostic imaging'],
+    [
+      [6.602961026790954, 0.4840364025924691],
+      [6.602732984231614, 0.48399854144431276],
+      [6.6029912008449525, 0.48390064337655453],
+      [6.602753743647948, 0.4838597947995419],
+    ],
+  ),
+  makePlottedBuilding(
+    'b-uhas-medicine-secretariat',
+    'UHAS-MED-SEC',
+    'UHAS School of Medicine Secretariat',
+    'UHAS Medicine Secretariat',
+    'services',
+    6.602423597348671,
+    0.4838865705093444,
+    '#0891B2',
+    'Administrative secretariat for the UHAS School of Medicine plotted from the supplied GPS footprint.',
+    ['School administration', 'Academic coordination', 'Medical education support'],
+    [
+      [6.602522597542916, 0.4839971598558808],
+      [6.602291787292553, 0.48396498358564527],
+      [6.602322573911869, 0.483778919110861],
+      [6.602557430647344, 0.4838052194849906],
+    ],
+  ),
+  makePlottedBuilding(
+    'b-psychological-medicine',
+    'PSYCH-MED',
+    'Psychological Medicine Department',
+    'Psychological Medicine',
+    'services',
+    6.602452542693299,
+    0.4835788718131087,
+    '#D946EF',
+    'Psychological medicine department plotted from the supplied GPS footprint.',
+    ['Psychiatric assessment', 'Mental health consultations', 'Psychological medicine support'],
+    [
+      [6.602563054438359, 0.4834460934556233],
+      [6.602535176984981, 0.48373383506116696],
+      [6.602335011054976, 0.48370466941100315],
+      [6.60237692829488, 0.4834308893246415],
+    ],
   ),
   makePlottedBuilding(
     'b-staff-quarters',
@@ -1044,7 +1113,7 @@ export const HOSPITAL_BUILDINGS: HospitalBuilding[] = [
 // =========================================================================
 export const CAMPUS_WALKWAY_NODES: CampusWalkwayNode[] = [
   // 1. South Main Gate & Arterial Boulevard
-  { id: 'node-main-gate', lat: offsetToLatLng(-60, 110).lat, lng: offsetToLatLng(-60, 110).lng, isCovered: true, isRamp: true, isStairs: false, name: 'South Main Gate', buildingId: 'b-main-gate' },
+  { id: 'node-main-gate', lat: 6.602897850988375, lng: 0.48478864039110575, isCovered: true, isRamp: true, isStairs: false, name: 'South Main Gate', buildingId: 'b-main-gate' },
   { id: 'node-south-artery-1', lat: offsetToLatLng(-60, 75).lat, lng: offsetToLatLng(-60, 75).lng, isCovered: true, isRamp: false, isStairs: false, name: 'South Walkway Artery (Lower Quad)' },
   { id: 'node-south-artery-2', lat: offsetToLatLng(-60, 52).lat, lng: offsetToLatLng(-60, 52).lng, isCovered: true, isRamp: true, isStairs: false, name: 'Driveway Crossing Portal' },
   

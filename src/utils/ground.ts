@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { CAMPUS_WALKWAY_NODES, CAMPUS_WALKWAY_EDGES } from '../data/hospitalCampusData';
+import {
+  CAMPUS_WALKWAY_NODES,
+  CAMPUS_WALKWAY_EDGES,
+  CAMPUS_WIDTH_METERS,
+  CAMPUS_DEPTH_METERS,
+} from '../data/hospitalCampusData';
 import { latLngToVector3 } from './coordinate3d';
 
 /** Build the outer landscape, campus base slab, road network and crosswalk markings. */
@@ -20,7 +25,7 @@ export function buildMasterGroundAndDriveways(group: THREE.Group): void {
   group.add(worldGround);
 
   // B. Internal Campus Ground Base (Clean off-white architectural floor)
-  const campusBaseGeo = new THREE.PlaneGeometry(330, 225);
+  const campusBaseGeo = new THREE.PlaneGeometry(CAMPUS_WIDTH_METERS, CAMPUS_DEPTH_METERS);
   const campusBaseMat = new THREE.MeshStandardMaterial({
     color: 0xf8fafc, // Crisp off-white campus footprint matching image
     roughness: 0.85,

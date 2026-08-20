@@ -6,12 +6,15 @@ import {
   BuildingCategory,
   AtmosphereLightingMode,
   CameraViewAngle,
+  UserLocation,
 } from '../types';
 import {
   HOSPITAL_INFO,
   HOSPITAL_BUILDINGS,
   CAMPUS_WALKWAY_NODES,
   CAMPUS_WALKWAY_EDGES,
+  CAMPUS_WIDTH_METERS,
+  CAMPUS_DEPTH_METERS,
 } from '../data/hospitalCampusData';
 import { latLngToVector3, worldToScreenPosition } from '../utils/coordinate3d';
 import {
@@ -44,6 +47,7 @@ interface Hospital3DSceneProps {
   showTrees: boolean;
   floorExplodeLevel: number; // 0 = closed, 1 = expanded
   focusTarget: { lat: number; lng: number; zoom?: number; key: number } | null;
+  userLocation: UserLocation | null;
 }
 
 // Category Icon Helper for floating 3D screen badges
@@ -103,6 +107,7 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
   showTrees,
   floorExplodeLevel,
   focusTarget,
+  userLocation,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -130,12 +135,15 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
   const routeGroupRef = useRef<THREE.Group | null>(null);
   const lightingGroupRef = useRef<THREE.Group | null>(null);
   const groundGroupRef = useRef<THREE.Group | null>(null);
+  const gpsMarkerGroupRef = useRef<THREE.Group | null>(null);
   const animatedObjectsRef = useRef<{
     pedestrianAvatar?: THREE.Mesh;
     beaconA?: THREE.Mesh;
     beaconB?: THREE.Mesh;
     ambulanceFlashingLight?: THREE.PointLight;
     ambulanceFlashingLight2?: THREE.PointLight;
+    gpsPulseRing?: THREE.Mesh;
+    gpsPulseRing2?: THREE.Mesh;
   }>({});
   const routeCurveRef = useRef<THREE.CatmullRomCurve3 | null>(null);
   const raycasterRef = useRef(new THREE.Raycaster());
@@ -240,11 +248,16 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
     scene.add(routeGroup);
     routeGroupRef.current = routeGroup;
 
+    const gpsMarkerGroup = new THREE.Group();
+    scene.add(gpsMarkerGroup);
+    gpsMarkerGroupRef.current = gpsMarkerGroup;
+
     // E. Build Grounds & Driveways matching layout blueprint
     buildMasterGroundAndDriveways(groundGroup);
 
     // F. Build Campus Walkways & Covered Canopies
     buildWalkwaysAndCanopies(walkwayGroup);
+    walkwayGroup.visible = false;
 
     // G. Build Campus Greenery
     buildCampusTrees(treesGroup);
@@ -312,6 +325,20 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
       if (animatedObjectsRef.current.ambulanceFlashingLight2) {
         const intensity = Math.cos(elapsedTime * 9) > 0 ? 3.5 : 0.1;
         animatedObjectsRef.current.ambulanceFlashingLight2.intensity = intensity;
+      }
+
+      // GPS user marker pulse rings
+      if (animatedObjectsRef.current.gpsPulseRing) {
+        const s = 1 + ((elapsedTime * 1.5) % 2) * 1.8;
+        animatedObjectsRef.current.gpsPulseRing.scale.set(s, s, 1);
+        (animatedObjectsRef.current.gpsPulseRing.material as THREE.MeshBasicMaterial).opacity =
+          Math.max(0, 0.6 - ((elapsedTime * 1.5) % 2) * 0.3);
+      }
+      if (animatedObjectsRef.current.gpsPulseRing2) {
+        const s = 1 + (((elapsedTime * 1.5) + 1) % 2) * 1.8;
+        animatedObjectsRef.current.gpsPulseRing2.scale.set(s, s, 1);
+        (animatedObjectsRef.current.gpsPulseRing2.material as THREE.MeshBasicMaterial).opacity =
+          Math.max(0, 0.6 - (((elapsedTime * 1.5) + 1) % 2) * 0.3);
       }
 
       // Render 3D frame
@@ -396,7 +423,7 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
     group.add(worldGround);
 
     // B. Internal Campus Ground Base (Clean off-white architectural floor)
-    const campusBaseGeo = new THREE.PlaneGeometry(330, 225);
+    const campusBaseGeo = new THREE.PlaneGeometry(CAMPUS_WIDTH_METERS, CAMPUS_DEPTH_METERS);
     const campusBaseMat = new THREE.MeshStandardMaterial({
       color: 0xf8fafc, // Crisp off-white campus footprint matching image
       roughness: 0.85,
@@ -506,6 +533,7 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
       roadGroup.add(dash);
     }
 
+    roadGroup.visible = false;
     group.add(roadGroup);
   };
 
@@ -616,6 +644,36 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
       [-70, 135],
       [-50, 135],
     ];
+
+    const vegetationPolygon = [
+      [6.602910642356798, 0.48492519338877066],
+      [6.602835848765804, 0.48535800543673013],
+      [6.602022796185818, 0.4852978310610363],
+      [6.602103376487597, 0.4848239953182048],
+    ];
+    const vegetationVectors = vegetationPolygon.map(([lat, lng]) => latLngToVector3(lat, lng));
+    const minX = Math.min(...vegetationVectors.map(({ x }) => x));
+    const maxX = Math.max(...vegetationVectors.map(({ x }) => x));
+    const minZ = Math.min(...vegetationVectors.map(({ z }) => z));
+    const maxZ = Math.max(...vegetationVectors.map(({ z }) => z));
+    const isInsideVegetation = (x: number, z: number) => {
+      let inside = false;
+      for (let i = 0, j = vegetationVectors.length - 1; i < vegetationVectors.length; j = i++) {
+        const current = vegetationVectors[i];
+        const previous = vegetationVectors[j];
+        const crossesEdge = (current.z > z) !== (previous.z > z);
+        if (crossesEdge && x < ((previous.x - current.x) * (z - current.z)) / (previous.z - current.z) + current.x) {
+          inside = !inside;
+        }
+      }
+      return inside;
+    };
+
+    for (let x = minX + 6; x <= maxX; x += 12) {
+      for (let z = minZ + 6; z <= maxZ; z += 12) {
+        if (isInsideVegetation(x, z)) treePositions.push([x, z]);
+      }
+    }
 
     treePositions.forEach(([tx, tz], i) => {
       const tree = new THREE.Group();
@@ -1135,6 +1193,83 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
       isAnimating: true,
     };
   }, [focusTarget]);
+
+  // 10b. GPS User Location Marker in 3D scene
+  useEffect(() => {
+    if (!gpsMarkerGroupRef.current) return;
+    const group = gpsMarkerGroupRef.current;
+    disposeObjectGroup(group);
+    animatedObjectsRef.current.gpsPulseRing = undefined;
+    animatedObjectsRef.current.gpsPulseRing2 = undefined;
+
+    if (!userLocation) return;
+
+    const pos = latLngToVector3(userLocation.lat, userLocation.lng, 0);
+
+    // A. Core position sphere (bright blue dot)
+    const coreGeo = new THREE.SphereGeometry(2.2, 16, 12);
+    const coreMat = new THREE.MeshBasicMaterial({ color: 0x3b82f6 });
+    const core = new THREE.Mesh(coreGeo, coreMat);
+    core.position.set(pos.x, 3, pos.z);
+    group.add(core);
+
+    // B. White inner ring
+    const innerRingGeo = new THREE.RingGeometry(2.8, 3.8, 32);
+    const innerRingMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.9,
+    });
+    const innerRing = new THREE.Mesh(innerRingGeo, innerRingMat);
+    innerRing.rotation.x = -Math.PI / 2;
+    innerRing.position.set(pos.x, 0.2, pos.z);
+    group.add(innerRing);
+
+    // C. Pulse ring 1 (animated in render loop)
+    const pulseGeo = new THREE.RingGeometry(3.5, 4.2, 32);
+    const pulseMat = new THREE.MeshBasicMaterial({
+      color: 0x3b82f6,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.6,
+    });
+    const pulseRing = new THREE.Mesh(pulseGeo, pulseMat);
+    pulseRing.rotation.x = -Math.PI / 2;
+    pulseRing.position.set(pos.x, 0.15, pos.z);
+    group.add(pulseRing);
+    animatedObjectsRef.current.gpsPulseRing = pulseRing;
+
+    // D. Pulse ring 2 (offset phase, animated in render loop)
+    const pulse2Geo = new THREE.RingGeometry(3.5, 4.2, 32);
+    const pulse2Mat = new THREE.MeshBasicMaterial({
+      color: 0x60a5fa,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.4,
+    });
+    const pulseRing2 = new THREE.Mesh(pulse2Geo, pulse2Mat);
+    pulseRing2.rotation.x = -Math.PI / 2;
+    pulseRing2.position.set(pos.x, 0.12, pos.z);
+    group.add(pulseRing2);
+    animatedObjectsRef.current.gpsPulseRing2 = pulseRing2;
+
+    // E. Vertical light beam
+    const beamGeo = new THREE.CylinderGeometry(0.15, 0.6, 20, 8);
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0x3b82f6,
+      transparent: true,
+      opacity: 0.35,
+    });
+    const beam = new THREE.Mesh(beamGeo, beamMat);
+    beam.position.set(pos.x, 13, pos.z);
+    group.add(beam);
+
+    // F. Point light glow
+    const glow = new THREE.PointLight(0x3b82f6, 2.5, 30);
+    glow.position.set(pos.x, 5, pos.z);
+    group.add(glow);
+  }, [userLocation]);
 
   // 11. Mouse & Pointer Interaction Handlers
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {

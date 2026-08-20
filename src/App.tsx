@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Navigation,
   MapPin,
@@ -18,6 +18,7 @@ import {
   CampusRouteResult,
   RouteUnavailableResult,
   MapLayerId,
+  UserLocation,
 } from './types';
 import { HOSPITAL_INFO, HOSPITAL_BUILDINGS, BUILDING_NODE_MAP } from './data/hospitalCampusData';
 import { calculateCampusRoute, findClosestHospitalBuilding } from './services/hospitalRoutingService';
@@ -59,8 +60,9 @@ export default function App() {
   const [isLayerSwitcherOpen, setIsLayerSwitcherOpen] = useState(false);
 
   // 2D Map Geolocation
-  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number; accuracy: number } | null>(null);
+  const [userLocation, setUserLocation] = useState<UserLocation | null>(null);
   const [isLocating, setIsLocating] = useState(false);
+  const gpsWatchIdRef = useRef<number | null>(null);
 
   // Focus trigger for 3D Camera Target
   const [focusTrigger, setFocusTrigger] = useState<{ lat: number; lng: number; zoom?: number; key: number } | null>({
@@ -147,28 +149,61 @@ export default function App() {
     setSelectedBuilding(null);
   }, []);
 
-  // Handle Locate Me (2D map geolocation)
+  // Handle Locate Me — continuous GPS tracking via watchPosition
   const handleLocateMe = useCallback(() => {
     if (!navigator.geolocation) return;
     setIsLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setUserLocation({
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          accuracy: pos.coords.accuracy,
-        });
-        setFocusTrigger({
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          zoom: 18,
-          key: Date.now(),
-        });
-        setIsLocating(false);
-      },
-      () => setIsLocating(false),
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+
+    // Clear any existing watch
+    if (gpsWatchIdRef.current !== null) {
+      navigator.geolocation.clearWatch(gpsWatchIdRef.current);
+      gpsWatchIdRef.current = null;
+    }
+
+    const onSuccess = (pos: GeolocationPosition) => {
+      const loc: UserLocation = {
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude,
+        accuracy: pos.coords.accuracy,
+        heading: pos.coords.heading,
+        timestamp: pos.timestamp,
+      };
+      setUserLocation(loc);
+      setFocusTrigger({
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude,
+        zoom: 18,
+        key: Date.now(),
+      });
+      setIsLocating(false);
+    };
+
+    const onError = () => {
+      setIsLocating(false);
+    };
+
+    // Start continuous tracking
+    gpsWatchIdRef.current = navigator.geolocation.watchPosition(
+      onSuccess,
+      onError,
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
     );
+
+    // Also fire an immediate read for instant feedback
+    navigator.geolocation.getCurrentPosition(onSuccess, onError, {
+      enableHighAccuracy: true,
+      timeout: 10000,
+      maximumAge: 5000,
+    });
+  }, []);
+
+  // Stop GPS tracking on unmount
+  useEffect(() => {
+    return () => {
+      if (gpsWatchIdRef.current !== null) {
+        navigator.geolocation.clearWatch(gpsWatchIdRef.current);
+      }
+    };
   }, []);
 
   // Handle Emergency SOS Trigger
@@ -221,6 +256,7 @@ export default function App() {
           showTrees={showTrees}
           floorExplodeLevel={floorExplodeLevel}
           focusTarget={focusTrigger}
+          userLocation={userLocation}
         />
       ) : (
         <div className="relative w-full h-full bg-slate-100">
@@ -345,6 +381,8 @@ export default function App() {
           floorExplodeLevel={floorExplodeLevel}
           onChangeFloorExplodeLevel={setFloorExplodeLevel}
           onResetFocus={handleResetCenter}
+          onLocateMe={handleLocateMe}
+          isLocating={isLocating}
         />
       ) : (
         <>

@@ -13,6 +13,7 @@ import {
   MapPin,
   Sliders,
   Sparkles,
+  Radar,
 } from 'lucide-react';
 import { AtmosphereLightingMode, CameraViewAngle } from '../types';
 
@@ -28,6 +29,8 @@ interface Hospital3DControlsProps {
   floorExplodeLevel: number;
   onChangeFloorExplodeLevel: (level: number) => void;
   onResetFocus: () => void;
+  onLocateMe: () => void;
+  isLocating: boolean;
 }
 
 export const Hospital3DControls: React.FC<Hospital3DControlsProps> = ({
@@ -42,6 +45,8 @@ export const Hospital3DControls: React.FC<Hospital3DControlsProps> = ({
   floorExplodeLevel,
   onChangeFloorExplodeLevel,
   onResetFocus,
+  onLocateMe,
+  isLocating,
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
 
@@ -254,6 +259,20 @@ export const Hospital3DControls: React.FC<Hospital3DControlsProps> = ({
           aria-label="Center campus"
         >
           <MapPin className="w-4 h-4 text-red-600" />
+        </button>
+
+        {/* Locate Me (GPS) */}
+        <button
+          onClick={onLocateMe}
+          className={`p-2.5 sm:p-2 rounded-lg transition-colors touch-manipulation ${
+            isLocating
+              ? 'bg-blue-100 text-blue-700 animate-pulse'
+              : 'hover:bg-slate-100 active:bg-slate-200 text-slate-700'
+          }`}
+          title="Show my GPS location on 3D map"
+          aria-label="Locate me"
+        >
+          <Radar className="w-4 h-4 text-blue-600" />
         </button>
 
         {/* 3D View Angle Cycle */}

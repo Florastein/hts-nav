@@ -217,4 +217,12 @@ export interface POIItem {
 export type AtmosphereLightingMode = 'day' | 'sunset' | 'night' | 'blueprint';
 export type CameraViewAngle = 'perspective' | 'isometric' | 'topdown' | 'ground' | 'drone';
 
+export interface UserLocation {
+  lat: number;
+  lng: number;
+  accuracy: number;
+  heading: number | null;
+  timestamp: number;
+}
+
 
