@@ -11,10 +11,9 @@ import {
 import {
   HOSPITAL_INFO,
   HOSPITAL_BUILDINGS,
+  CAMPUS_BOUNDARY,
   CAMPUS_WALKWAY_NODES,
   CAMPUS_WALKWAY_EDGES,
-  CAMPUS_WIDTH_METERS,
-  CAMPUS_DEPTH_METERS,
 } from '../data/hospitalCampusData';
 import { latLngToVector3, worldToScreenPosition } from '../utils/coordinate3d';
 import {
@@ -423,14 +422,24 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
     group.add(worldGround);
 
     // B. Internal Campus Ground Base (Clean off-white architectural floor)
-    const campusBaseGeo = new THREE.PlaneGeometry(CAMPUS_WIDTH_METERS, CAMPUS_DEPTH_METERS);
+    const campusShape = new THREE.Shape();
+    CAMPUS_BOUNDARY.forEach(([lat, lng], index) => {
+      const point = latLngToVector3(lat, lng);
+      if (index === 0) {
+        campusShape.moveTo(point.x, -point.z);
+      } else {
+        campusShape.lineTo(point.x, -point.z);
+      }
+    });
+    campusShape.closePath();
+    const campusBaseGeo = new THREE.ShapeGeometry(campusShape);
     const campusBaseMat = new THREE.MeshStandardMaterial({
       color: 0xf8fafc, // Crisp off-white campus footprint matching image
       roughness: 0.85,
     });
     const campusBase = new THREE.Mesh(campusBaseGeo, campusBaseMat);
     campusBase.rotation.x = -Math.PI / 2;
-    campusBase.position.set(5, -0.05, 5);
+    campusBase.position.set(0, -0.05, 0);
     campusBase.receiveShadow = true;
     group.add(campusBase);
 
@@ -1400,6 +1409,7 @@ export const Hospital3DScene: React.FC<Hospital3DSceneProps> = ({
             if (!lbl.isVisible) return null;
             const isSelected = selectedBuilding?.id === lbl.building.id;
             const isHovered = hoveredBuilding?.id === lbl.building.id;
+            if (!isSelected && !isHovered) return null;
             const Icon = getCategoryIcon(lbl.building.category);
 
             return (

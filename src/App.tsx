@@ -53,7 +53,7 @@ export default function App() {
   const [streetViewNodeId, setStreetViewNodeId] = useState<string>('node-opd-front');
 
   // View Mode: 3D interactive scene or 2D Leaflet campus map
-  const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
+  const [viewMode, setViewMode] = useState<'3d' | '2d'>('2d');
 
   // 2D Map tile layer + layer switcher state
   const [currentLayerId, setCurrentLayerId] = useState<MapLayerId>('osm-standard');

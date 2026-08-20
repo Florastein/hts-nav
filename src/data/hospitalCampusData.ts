@@ -1,10 +1,12 @@
 import { HospitalBuilding, CampusWalkwayNode, CampusWalkwayEdge } from '../types';
 
 export const CAMPUS_BOUNDARY = [
-  [6.603114452592528, 0.4834009986763854],
-  [6.602830629785332, 0.4853946525033694],
-  [6.599447196327335, 0.484810094393677],
-  [6.599666615001329, 0.4828619253152735],
+  [6.5997448, 0.4828218],
+  [6.5992919, 0.4847878],
+  [6.6005348, 0.4849957],
+  [6.6004123, 0.4858097],
+  [6.6027303, 0.4862040],
+  [6.6031420, 0.4833689],
 ] as const;
 
 const CAMPUS_METERS_PER_LATITUDE = 111000;
@@ -23,16 +25,21 @@ export const CAMPUS_AREA_SQUARE_METERS = Math.abs(
   }, 0) / 2,
 );
 
+const CAMPUS_BOUNDARY_LAT_MIN = Math.min(...CAMPUS_BOUNDARY.map(([lat]) => lat));
+const CAMPUS_BOUNDARY_LAT_MAX = Math.max(...CAMPUS_BOUNDARY.map(([lat]) => lat));
+const CAMPUS_BOUNDARY_LNG_MIN = Math.min(...CAMPUS_BOUNDARY.map(([, lng]) => lng));
+const CAMPUS_BOUNDARY_LNG_MAX = Math.max(...CAMPUS_BOUNDARY.map(([, lng]) => lng));
+const CAMPUS_ORIGIN_LAT = (CAMPUS_BOUNDARY_LAT_MIN + CAMPUS_BOUNDARY_LAT_MAX) / 2;
+const CAMPUS_ORIGIN_LNG = (CAMPUS_BOUNDARY_LNG_MIN + CAMPUS_BOUNDARY_LNG_MAX) / 2;
+
 export const HOSPITAL_INFO = {
   name: 'Ho Teaching Hospital (HTH)',
   localName: 'Trafalgar Regional Medical & Teaching Centre',
   city: 'Ho, Volta Region',
   country: 'Ghana',
-  // GPS anchor point for the real-world campus. The current 3D model was built relative
-  // to the main gate, so this center is shifted so that the gate aligns with the actual
-  // site coordinates while preserving all internal building positions and proportions.
-  centerLat: 6.603906797034578,
-  centerLng: 0.48541889899511187,
+  // Shared GPS origin at the center of the supplied campus boundary.
+  centerLat: CAMPUS_ORIGIN_LAT,
+  centerLng: CAMPUS_ORIGIN_LNG,
   zoomLevel: 18,
   emergencyPhone: '+233 362 026 312',
   ambulanceDirect: '112 / 193',
@@ -70,21 +77,6 @@ export const HOSPITAL_HELP_DESKS = {
   },
 } as const;
 
-// Campus border fence from the real-world site perimeter. This keeps all derived
-// campus points inside the authorized footprint even though the 3D model keeps its internal
-// relative layout and offsets.
-const CAMPUS_LAT_MIN = Math.min(...CAMPUS_BOUNDARY.map(([lat]) => lat));
-const CAMPUS_LAT_MAX = Math.max(...CAMPUS_BOUNDARY.map(([lat]) => lat));
-const CAMPUS_LNG_MIN = Math.min(...CAMPUS_BOUNDARY.map(([, lng]) => lng));
-const CAMPUS_LNG_MAX = Math.max(...CAMPUS_BOUNDARY.map(([, lng]) => lng));
-
-export function clampToCampusBoundary(lat: number, lng: number): { lat: number; lng: number } {
-  return {
-    lat: Math.min(Math.max(lat, CAMPUS_LAT_MIN), CAMPUS_LAT_MAX),
-    lng: Math.min(Math.max(lng, CAMPUS_LNG_MIN), CAMPUS_LNG_MAX),
-  };
-}
-
 // Helper to convert 3D meter offsets (X, Z) into GPS Lat/Lng
 // X is West (-) to East (+)
 // Z is North (-) to South (+)
@@ -93,7 +85,7 @@ export function offsetToLatLng(xMeters: number, zMeters: number): { lat: number;
   const centerLng = HOSPITAL_INFO.centerLng;
   const lat = centerLat - zMeters / CAMPUS_METERS_PER_LATITUDE;
   const lng = centerLng + xMeters / CAMPUS_METERS_PER_LONGITUDE;
-  return clampToCampusBoundary(lat, lng);
+  return { lat, lng };
 }
 
 export function makeBoxPolygon(x: number, z: number, width: number, depth: number): [number, number][] {
@@ -176,7 +168,28 @@ function makePlottedBuilding(
   };
 }
 
-export const HOSPITAL_BUILDINGS: HospitalBuilding[] = [
+const RETAINED_BUILDING_IDS = new Set([
+  'b-main-gate',
+  'b-pharmacy-gps',
+  'b-admin',
+  'b-block-e',
+  'b-ct-scan',
+  'b-uhas-medicine-secretariat',
+  'b-psychological-medicine',
+  'b-laundry',
+  'b-ict',
+  'b-estate',
+  'b-canteen',
+  'b-kitchen',
+  'b-maternity-ward',
+  'b-mothers-clinic',
+  'b-nicu',
+  'b-delivery-suite',
+  'b-obstetric-theatre',
+  'b-cwc',
+]);
+
+export const HOSPITAL_BUILDINGS: HospitalBuilding[] = ([
   // ==========================================
   // ROW 1: TOP / NORTH ROW (Left to Right)
   // ==========================================
@@ -914,7 +927,7 @@ export const HOSPITAL_BUILDINGS: HospitalBuilding[] = [
       {
         floorNumber: 0,
         floorName: 'Ground Floor',
-        rooms: ['Lecture Auditoriums A & B', 'Clinical Skills Simulation Ward', 'Faculty Offices'],
+        rooms: ['Lecture Aplotuditoriums A & B', 'Clinical Skills Simulation Ward', 'Faculty Offices'],
         services: ['Nursing & Midwifery Education', 'Clinical Practicals'],
         wheelchairAccessible: true,
         restroomsAvailable: true,
@@ -1036,8 +1049,8 @@ export const HOSPITAL_BUILDINGS: HospitalBuilding[] = [
     [
       [6.602928147200904, 0.48418235751803196],
       [6.602703845119683, 0.48414319759224256],
-      [6.602952708997915, 0.4840756351981714],
       [6.602723235131278, 0.48403922976063685],
+      [6.602952708997915, 0.4840756351981714],
     ],
   ),
   makePlottedBuilding(
@@ -1095,6 +1108,208 @@ export const HOSPITAL_BUILDINGS: HospitalBuilding[] = [
     ],
   ),
   makePlottedBuilding(
+    'b-laundry',
+    'LAUNDRY',
+    'Laundry',
+    'Laundry',
+    'services',
+    6.6021709283962196,
+    0.4838540685719549,
+    '#64748B',
+    'Hospital laundry and linen services plotted from the supplied GPS footprint.',
+    ['Laundry services', 'Linen processing', 'Clinical linen support'],
+    [
+      [6.602219497023678, 0.48394986225151015],
+      [6.602237553519028, 0.4837806695779874],
+      [6.602129279293103, 0.4837569516191596],
+      [6.6020973837490695, 0.4839287908391625],
+    ],
+  ),
+  makePlottedBuilding(
+    'b-ict',
+    'ICT',
+    'ICT Department',
+    'ICT Department',
+    'services',
+    6.602196255899078,
+    0.4837125614858101,
+    '#0F766E',
+    'Hospital information and communications technology department plotted from the supplied GPS footprint.',
+    ['Information technology support', 'Network services', 'Digital hospital systems'],
+    [
+      [6.6022431064961395, 0.48376389942498205],
+      [6.602130665374366, 0.48375555278260945],
+      [6.602145932328087, 0.48365774076825413],
+      [6.602265319397721, 0.4836730529673947],
+    ],
+  ),
+  makePlottedBuilding(
+    'b-estate',
+    'ESTATE',
+    'Estate Department',
+    'Estate Department',
+    'services',
+    6.602209095908692,
+    0.48361019287400453,
+    '#A16207',
+    'Hospital estate and facilities department plotted from the supplied GPS footprint.',
+    ['Estate management', 'Facilities coordination', 'Campus maintenance'],
+    [
+      [6.60227364985342, 0.4835668230127907],
+      [6.602158423236029, 0.4835473481823256],
+      [6.602141768232731, 0.48365774076999535],
+      [6.6022625423125865, 0.48366885953090655],
+    ],
+  ),
+  makePlottedBuilding(
+    'b-canteen',
+    'CANTEEN',
+    'Canteen',
+    'Canteen',
+    'services',
+    6.601919264544756,
+    0.4838151412215271,
+    '#EA580C',
+    'Hospital canteen plotted from the supplied GPS footprint.',
+    ['Meals and refreshments', 'Staff dining', 'Visitor dining'],
+    [
+      [6.601965562603118, 0.4839092316001312],
+      [6.601844955464385, 0.48389244986429],
+      [6.601876877998041, 0.4837192946279866],
+      [6.60198966211348, 0.48373958879370055],
+    ],
+  ),
+  makePlottedBuilding(
+    'b-kitchen',
+    'KITCHEN',
+    'Kitchen',
+    'Kitchen',
+    'services',
+    6.601952009844405,
+    0.4836114013482937,
+    '#B45309',
+    'Hospital kitchen plotted from the supplied GPS footprint.',
+    ['Food preparation', 'Meal services', 'Catering support'],
+    [
+      [6.601884498745061, 0.4836950918863718],
+      [6.601995785634096, 0.48371347938092746],
+      [6.6020232698166765, 0.48352914627021004],
+      [6.601904485181786, 0.48350788785566556],
+    ],
+  ),
+  makePlottedBuilding(
+    'b-maternity-ward',
+    'MAT-WARD',
+    'Maternity Ward',
+    'Maternity Ward',
+    'maternity',
+    6.60160838038793,
+    0.4836986757937082,
+    '#DB2777',
+    'Maternity ward plotted from the supplied GPS footprint.',
+    ['Maternity inpatient care', 'Postnatal care', 'Maternal nursing'],
+    [
+      [6.601770036018231, 0.4835427866216544],
+      [6.601641685138137, 0.4835198588805763],
+      [6.601608101367935, 0.4837211752389889],
+      [6.6014615270314, 0.4837011828333144],
+      [6.601452272388314, 0.48383037511544974],
+      [6.601716660383556, 0.4838766760722655],
+    ],
+  ),
+  makePlottedBuilding(
+    'b-mothers-clinic',
+    'MOTHERS-CLINIC',
+    "Mother's Clinic",
+    "Mother's Clinic",
+    'maternity',
+    6.601326553226691,
+    0.4836902272631912,
+    '#EC4899',
+    "Mother's clinic plotted from the supplied GPS footprint.",
+    ['Antenatal care', 'Postnatal follow-up', 'Maternal counselling'],
+    [
+      [6.6014432163808, 0.48369810822478526],
+      [6.601432424671154, 0.4838211382553453],
+      [6.601185896493658, 0.48379359948357187],
+      [6.6012156916303955, 0.483567457231431],
+      [6.601344210747054, 0.48358293178073697],
+      [6.601337879437089, 0.4836781286032767],
+    ],
+  ),
+  makePlottedBuilding(
+    'b-nicu',
+    'NICU',
+    'Neonatal Intensive Care Unit',
+    'NICU',
+    'maternity',
+    6.601667327814633,
+    0.48343360831403276,
+    '#BE185D',
+    'Neonatal intensive care unit plotted from the supplied GPS footprint.',
+    ['Neonatal intensive care', 'Premature infant care', 'Newborn monitoring'],
+    [
+      [6.601788247755521, 0.4833876660513553],
+      [6.601763925238509, 0.4835166424812522],
+      [6.601545582023309, 0.48347703220415644],
+      [6.6015715562411925, 0.48335309251936714],
+    ],
+  ),
+  makePlottedBuilding(
+    'b-delivery-suite',
+    'DELIVERY',
+    'Delivery Suite',
+    'Delivery Suite',
+    'maternity',
+    6.601380293969776,
+    0.4833886769510323,
+    '#F43F5E',
+    'Maternity delivery suite plotted from the supplied GPS footprint.',
+    ['Labour and delivery', 'Birth support', 'Maternal emergency care'],
+    [
+      [6.601524377348277, 0.4833471107901942],
+      [6.6015013686173045, 0.48347705480610065],
+      [6.601235954050821, 0.48342633494585463],
+      [6.601259475862701, 0.4833042072619798],
+    ],
+  ),
+  makePlottedBuilding(
+    'b-obstetric-theatre',
+    'OBSTETRIC-THEATRE',
+    'Obstetric Theatre & Recovery',
+    'Obstetric Theatre',
+    'maternity',
+    6.601290040314488,
+    0.4834888975298094,
+    '#E11D48',
+    'Obstetric theatre and recovery unit plotted from the supplied GPS footprint.',
+    ['Obstetric surgery', 'Post-anaesthesia recovery', 'Emergency delivery support'],
+    [
+      [6.601358124414796, 0.48345257960981336],
+      [6.60134109590015, 0.4835583313199879],
+      [6.601221934495487, 0.48353523210602845],
+      [6.601239006447523, 0.48340944708340783],
+    ],
+  ),
+  makePlottedBuilding(
+    'b-cwc',
+    'CWC',
+    'CWC',
+    'CWC',
+    'maternity',
+    6.601276009358731,
+    0.4836228184763326,
+    '#FB7185',
+    'CWC maternity care facility plotted from the supplied GPS footprint.',
+    ['Maternal and child welfare', 'Routine maternal care', 'Child welfare clinic'],
+    [
+      [6.6013457386377326, 0.48358293277597125],
+      [6.601330243896637, 0.48367812851733843],
+      [6.60120621320139, 0.48367042663546567],
+      [6.601221841699165, 0.48355978597655513],
+    ],
+  ),
+  makePlottedBuilding(
     'b-staff-quarters',
     'STAFF-QUARTERS',
     'Staff Quarters & Residential Area',
@@ -1106,7 +1321,7 @@ export const HOSPITAL_BUILDINGS: HospitalBuilding[] = [
     'Northwest staff quarters and residential area plotted from the supplied GPS reference.',
     ['Staff accommodation', 'Residential services'],
   ),
-];
+ ] as HospitalBuilding[]).filter((building) => RETAINED_BUILDING_IDS.has(building.id));
 
 // =========================================================================
 // CAMPUS WALKWAY NETWORK NODES (Matching the Blue Corridors in the Layout)
@@ -1190,18 +1405,7 @@ export const CAMPUS_WALKWAY_EDGES: CampusWalkwayEdge[] = [
 ];
 
 export const BUILDING_NODE_MAP: Record<string, string> = {
-  'b-block-g': 'node-spur-block-g',
-  'b-block-f': 'node-spur-block-f',
   'b-block-e': 'node-spur-block-e',
   'b-admin': 'node-spur-admin',
-  'b-block-h': 'node-maternity-portal',
-  'b-opd': 'node-spine-opd',
-  'b-block-d': 'node-spine-east-2',
-  'b-emergency': 'node-emergency-walkin',
-  'b-diagnostics': 'node-diagnostics-entry',
-  'b-outpatient-annex': 'node-opd-annex-entry',
-  'b-parking-pavilion': 'node-parking-pavilion-entry',
-  'b-nursing-college': 'node-spur-admin',
-  'b-east-gate': 'node-east-gate',
   'b-main-gate': 'node-main-gate',
 };
